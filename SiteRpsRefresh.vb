@@ -44,6 +44,10 @@
 ' refresh needs the tenant's explicit opt-in, and why Workbook_Open is the wrong place to call
 ' this unless saved credentials make a hang unlikely.
 '
+' SiteRpsAsyncRefresh.vb offers a refresh that starts, returns, and has a real deadline
+' (StartSiteRpsRefresh). It has its own hazard: a failed background refresh can open a blocking
+' Power Query dialog. Read its header before choosing between the two.
+'
 ' A refresh can show a sign-in or privacy dialog that no code can suppress or detect in
 ' advance. So a refresh only starts unattended when the tenant has declared
 ' TenantSiteRpsUnattendedRefreshOk() = True, meaning it has checked that the query's
@@ -73,7 +77,8 @@
 '     failed-empty-result    the refresh returned no rows; the old rows were put back
 '     failed-error           something unexpected inside this module; Application state restored
 '
-' Every failed-* code means the sheet is still the old one.
+' Every failed-* code means the sheet is still the old one. SiteRpsAsyncRefresh.vb adds
+' "running" (state only) and "failed-timeout".
 '
 ' HOW A TRACKER CALLS IT (the exact lines for SecuritasAutomation)
 '
@@ -299,6 +304,11 @@ Public Function SiteRpsOutcomeText(ByVal outcome As String) As String
                 "sheet, the query or its table was not found."
         Case "failed-busy"
             SiteRpsOutcomeText = "Site RPs is out of date. A refresh of it is already running."
+        Case "running"
+            SiteRpsOutcomeText = "Site RPs is being refreshed now."
+        Case "failed-timeout"
+            SiteRpsOutcomeText = "Site RPs is out of date. The refresh took too long and was " & _
+                "cancelled. The old contacts are still in place."
         Case "failed-refresh-error"
             SiteRpsOutcomeText = "Site RPs is out of date and the refresh failed. Check the " & _
                 "network and your sign-in. The old contacts are still in place."

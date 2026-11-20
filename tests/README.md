@@ -24,6 +24,14 @@ It repoints the query between separate CSV files because a query keeps a lock on
 It also injects the module into `ThisWorkbook`. It leaves out a live sign-in prompt and a refresh
 that is already running.
 
+`Test-SiteRpsAsyncRefresh.ps1` covers `SiteRpsAsyncRefresh.vb`: start returns at once, Excel finishes the
+refresh while idle, the `AfterRefresh` result and stamp, the deadline cancelling a 20 s source, late
+events and timers being ignored, a second start being refused, and the Application state after every
+path. It runs in a `-DocumentModule` host because the module holds a `WithEvents` variable, so calls go
+through `$vba.Workbook.X(...)`. It never starts a real failing background refresh: that opens a modal
+Power Query dialog that blocks Excel, so the failure is injected by calling the handler, and the suite
+ends by asserting no dialog is showing in its host (UI Automation).
+
 `Test-AccrualCutoff.ps1` covers only the pure fiscal-month arithmetic in `AccrualCutoff.vb`. The report
 and its picker need a worksheet, a tenant config and a dialog, so they are checked by hand, or by a
 throwaway scratch workbook that shadows `MsgBox` -- not by a committed suite.

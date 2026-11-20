@@ -21,6 +21,16 @@
 //
 // Emits the same 11 columns in the same order as before, so TenantSheetName("site-rps") and
 // the VBA cascade in RequesterEmail.vb need no change.
+// Timeouts. Power Query can bound a Web.Contents request with [Timeout=#duration(0,0,0,N)], and
+// that works (measured against a local server that answers after 20 s: Timeout=3 raised "The
+// request was aborted: The operation has timed out." after 17.8 s in total, because Power Query
+// made three attempts about 5 and 7 s apart, so the real bound is several times the value; with no
+// Timeout the same request completed after 27 s). This query reads SharePoint.Files and
+// Excel.Workbook, and neither has a timeout option: Microsoft documents only ApiVersion for
+// SharePoint.Files (and Implementation for SharePoint.Contents), and Excel.Workbook works on a
+// binary already downloaded. SharePoint.Files was not measured here because it needs a live
+// sign-in. So no M-level deadline is claimed for this query. The deadline lives in
+// SiteRpsAsyncRefresh.vb.
 let
     // ---- helpers -----------------------------------------------------------------
     // Everything is emitted as text. A null becomes "" so the VBA sees a blank cell rather

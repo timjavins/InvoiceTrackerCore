@@ -137,12 +137,13 @@ a given tracker's workbook refreshes on open, on a timer, or only by hand.
 | `SiteRpsIsStale(wb)`, `SiteRpsAgeHours(wb)` | stale when never stamped or older than `TenantSiteRpsMaxAgeHours()`; age is -1 when unknown |
 | `EnsureSiteRpsFresh(wb[, allowPrompt])` | refresh only if stale |
 | `RefreshSiteRps(wb[, allowPrompt])` | refresh now |
+| `StartSiteRpsRefresh`, `SiteRpsRefreshState` | refresh with a deadline, without blocking (below) |
 | `SiteRpsOutcomeIsOk(code)`, `SiteRpsOutcomeText(code)` | the outcome as a fact and as a sentence to show |
 | `NoteSiteRpsRefreshed(wb)` | stamp the sheet from a refresh path of your own |
 | `StoresMissingFromSiteRps(wb, stores)` | the stores (a text array) with no usable contact, as a `, ` list |
 | `SiteRpsRelevantEmailCheck(wb, store, email)` | `ok`, `not-a-contact`, `store-not-listed`, `no-email` or `sheet-unreadable` |
 
-The outcome is one of `fresh`, `refreshed`, `skipped-needs-user`, `failed-not-configured`,
+The outcome is one of `fresh`, `refreshed`, `failed-timeout` (asynchronous start only), `skipped-needs-user`, `failed-not-configured`,
 `failed-busy`, `failed-refresh-error`, `failed-empty-result` or `failed-error`.
 Every `failed-*` and `skipped-*` code means the sheet is still the old one. The procedures never
 raise.
@@ -165,14 +166,59 @@ snapshotted, so a refresh that succeeds with no rows has them restored (as text,
 `ProtectSheetOn`. Calculation, screen updating, events and alerts are paused and restored with
 `PauseThinking` and `RestoreThinking`, and the connection's `BackgroundQuery` setting is put back.
 
-**It cannot time a refresh out, so it can wait as long as Excel does.** A background refresh with
-a deadline was built first and measured: while VBA waits (`Application.Wait`, a `DoEvents` loop,
-an `Application.Calculate` loop, hidden or visible Excel) the refresh never finishes, even for a
-two row local file. `Application.CalculateUntilAsyncQueriesDone` lets it finish, but it blocks
-with no deadline, and `Application.OnTime` does not fire during it, so nothing can cancel it. A
-refresh therefore ends when Excel's own network and Power Query timeouts end it, or when the
-operator presses Esc. That is the reason an unattended refresh needs the tenant's explicit
-opt-in below.
+**The foreground refresh cannot be timed out, so it can wait as long as Excel does.** A background
+refresh started and then waited on from VBA never finishes: with `Application.Wait`, a `DoEvents`
+loop (8 s, still refreshing, `AfterRefresh` never fired) or an `Application.Calculate` loop it stays
+`Refreshing = True`, hidden or visible Excel, even for a two row local file.
+`Application.CalculateUntilAsyncQueriesDone` lets it finish, but it blocks with no deadline, and
+`Application.OnTime` does not fire during it. So `EnsureSiteRpsFresh` and `RefreshSiteRps` end when
+Excel's own network and Power Query timeouts end them, or when the operator presses Esc.
+
+**`SiteRpsAsyncRefresh.vb` gives a real deadline, by starting the refresh and returning.** Excel
+only makes progress on a background refresh while it is idle, so the procedure starts it, returns,
+and lets Excel finish it. The result arrives through the query table's `AfterRefresh` event and a
+timer (`Application.OnTime`) cancels the refresh at the deadline.
+
+| Procedure | Purpose |
+|---|---|
+| `StartSiteRpsRefresh(wb[, allowPrompt[, timeoutSeconds[, doneMacro]]])` | start; returns `running` or a final outcome code |
+| `SiteRpsRefreshState()` | `""` never started, `running`, or the final outcome code |
+
+Extra outcome code: `failed-timeout` (deadline passed, refresh cancelled, old rows kept). Measured on
+a hidden Excel against a local file: an idle refresh finished in about 1 s with `Success = True`;
+`OnTime` fired within 0.05 s of its time; `CancelRefresh` on a refresh set to take 20 s returned in
+16 ms, `AfterRefresh` fired with `Success = False` right after, and the old rows were intact. A
+cancel reports `Success = False` like a failure, so the module keeps its own timeout flag. A result
+that arrives after an outcome is recorded is ignored, and a late timer after a finished refresh does
+nothing. A second start while one runs returns `failed-busy`.
+
+Rules this imposes on callers:
+
+- **Return to Excel after starting. Do not wait in a loop.** A `DoEvents` wait does not work (above).
+  A caller that must have fresh data before its next line uses the foreground `EnsureSiteRpsFresh`
+  (no deadline), or passes `doneMacro`, the full name of a `Sub` taking the outcome as a `String`
+  (for example `"ThisWorkbook.OnSiteRpsDone"`), and continues there. A missing macro is ignored.
+- **Events must stay on.** With `Application.EnableEvents = False` the refresh finishes but
+  `AfterRefresh` never fires (measured), so start turns events on and does not use `PauseThinking`.
+  If something turns them off mid-refresh, the deadline records `failed-error` and writes no stamp.
+- **The sheet stays unprotected until the refresh ends.** The done macro runs after it is protected.
+- **A failed refresh can open a blocking Power Query dialog.** A missing source in a background
+  refresh makes Power Query show a modal Excel dialog, `[DataSource.NotFound] File or Folder: Could
+  not find file ...`. `Application.DisplayAlerts = False` does not suppress it (dialog still showing
+  after 40 s with alerts off, in 3 of 3 runs), and Excel puts `DisplayAlerts` back to `True` when
+  a macro ends anyway. While it shows, Excel rejects COM calls and neither `AfterRefresh` nor the
+  deadline timer can finish the job until someone clicks OK. A cancel at the deadline does not
+  remove it either. The foreground refresh raises instead of showing it. So the asynchronous start
+  is safe for slow sources (cancelled at the deadline, no dialog) and for an operator who is
+  present to click OK, and it is not a way to run a refresh unattended against a source that may
+  fail outright.
+- **An M-level timeout does not help this query.** `Web.Contents` accepts `[Timeout=...]` and it
+  works, but Power Query retries, so `Timeout=3` raised after 17.8 s (three attempts), measured
+  against a local server that answers after 20 s. `SharePoint.Files` documents only `ApiVersion`,
+  and `Excel.Workbook` reads a binary already downloaded, so `docs\power-query\site-rps.m` has
+  nothing to set. The `SharePoint.Files` behaviour itself was not measured (needs a live sign-in).
+- Those dialogs are why the test suite never starts a real failing background refresh. It injects
+  the `Success = False` result instead and guards that no dialog is left on screen.
 
 **A refresh can open a sign-in or privacy dialog that code cannot see coming or suppress.** So a
 refresh starts unattended only when the tenant declares `TenantSiteRpsUnattendedRefreshOk()` as
@@ -210,6 +256,22 @@ If Not SiteRpsOutcomeIsOk(siteRpsOutcome) Then
 End If
 missing = StoresMissingFromSiteRps(ThisWorkbook, storeNumbers)
 If Len(missing) > 0 Then MsgBox "No Site RPs contact for: " & missing
+```
+
+Starting the refresh with a deadline instead (the caller returns to Excel; the continuation runs
+from the done macro). In `ThisWorkbook`:
+
+```vba
+Dim siteRpsOutcome As String
+siteRpsOutcome = StartSiteRpsRefresh(ThisWorkbook, True, 60, "ThisWorkbook.OnSiteRpsDone")
+If siteRpsOutcome <> "running" Then OnSiteRpsDone siteRpsOutcome   ' could not start: final already
+' ... and end the procedure here.
+
+Public Sub OnSiteRpsDone(ByVal outcome As String)
+    If Not SiteRpsOutcomeIsOk(outcome) Then _
+        MsgBox SiteRpsOutcomeText(outcome), vbExclamation, "Site RPs"
+    ' carry on with the work that needed fresh Site RPs
+End Sub
 ```
 
 `SiteRpsRelevantEmailCheck` answers `not-a-contact` when an invoice's `Relevant email` is not any
