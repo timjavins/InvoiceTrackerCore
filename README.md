@@ -121,6 +121,104 @@ formulas will drift; shared facts fed by a query against a shared source cannot.
 
 Adding a store now needs no worksheet editing in either tracker.
 
+### Keeping it fresh
+
+A query only changes the sheet when it is refreshed, and the directory behind it changes daily:
+stores are inserted and contacts change. A store inserted in the evening has no row until someone
+refreshes, and until then its bills fall back to the prompted default requester. Nothing in this
+repo refreshes the query or records that it was refreshed, and from here it is not knowable whether
+a given tracker's workbook refreshes on open, on a timer, or only by hand.
+`DescribeSiteRpsRefreshSettings(wb)` reports what the workbook is configured to do.
+
+`SiteRpsRefresh.vb` lets a tracker see that the sheet is old and refresh just that one query:
+
+| Procedure | Purpose |
+|---|---|
+| `SiteRpsIsStale(wb)`, `SiteRpsAgeHours(wb)` | stale when never stamped or older than `TenantSiteRpsMaxAgeHours()`; age is -1 when unknown |
+| `EnsureSiteRpsFresh(wb[, allowPrompt])` | refresh only if stale |
+| `RefreshSiteRps(wb[, allowPrompt])` | refresh now |
+| `SiteRpsOutcomeIsOk(code)`, `SiteRpsOutcomeText(code)` | the outcome as a fact and as a sentence to show |
+| `NoteSiteRpsRefreshed(wb)` | stamp the sheet from a refresh path of your own |
+| `StoresMissingFromSiteRps(wb, stores)` | the stores (a text array) with no usable contact, as a `, ` list |
+| `SiteRpsRelevantEmailCheck(wb, store, email)` | `ok`, `not-a-contact`, `store-not-listed`, `no-email` or `sheet-unreadable` |
+
+The outcome is one of `fresh`, `refreshed`, `skipped-needs-user`, `failed-not-configured`,
+`failed-busy`, `failed-refresh-error`, `failed-empty-result` or `failed-error`.
+Every `failed-*` and `skipped-*` code means the sheet is still the old one. The procedures never
+raise.
+
+**Staleness is a max-age rule, and that is a deliberate fallback.** The object model gives no
+usable signal without a refresh. `OLEDBConnection.RefreshDate` reads empty for a Power Query
+connection. `RefreshOnFileOpen` and `RefreshPeriod` say what is configured, not what happened. The
+directory's own modified time or row count sits behind the same SharePoint sign-in the query uses,
+so reading it costs a round trip like the refresh it would avoid. So the module stamps the time
+into the hidden workbook name `SiteRpsRefreshedAt` after each refresh it completes, and the sheet is
+stale when that stamp is missing or older than the limit. That guarantees the sheet is no older
+than the limit whenever a caller checks and the call is made. It does not see a directory change
+inside the window, and it does not see a refresh done another way, which only costs a redundant
+one.
+
+**What a refresh does.** Only the one query's table is refreshed, never Refresh All. It runs in the
+foreground, so a failure raises, is caught, and leaves the old rows. The old rows are also
+snapshotted, so a refresh that succeeds with no rows has them restored (as text, so `0136` stays
+`0136`). The sheet is unprotected only for the refresh, via `UnprotectSheetOn` and
+`ProtectSheetOn`. Calculation, screen updating, events and alerts are paused and restored with
+`PauseThinking` and `RestoreThinking`, and the connection's `BackgroundQuery` setting is put back.
+
+**It cannot time a refresh out, so it can wait as long as Excel does.** A background refresh with
+a deadline was built first and measured: while VBA waits (`Application.Wait`, a `DoEvents` loop,
+an `Application.Calculate` loop, hidden or visible Excel) the refresh never finishes, even for a
+two row local file. `Application.CalculateUntilAsyncQueriesDone` lets it finish, but it blocks
+with no deadline, and `Application.OnTime` does not fire during it, so nothing can cancel it. A
+refresh therefore ends when Excel's own network and Power Query timeouts end it, or when the
+operator presses Esc. That is the reason an unattended refresh needs the tenant's explicit
+opt-in below.
+
+**A refresh can open a sign-in or privacy dialog that code cannot see coming or suppress.** So a
+refresh starts unattended only when the tenant declares `TenantSiteRpsUnattendedRefreshOk()` as
+`True`, which it should do only after checking the query's credentials are saved. Otherwise it
+starts only when the caller passes `allowPrompt:=True`, after a person has asked. With neither, the
+outcome is `skipped-needs-user`.
+
+Tenant inputs (ADR-0003). Every tenant that stacks core declares all of these, beside
+`TenantSheetName("site-rps")`:
+
+| Declaration | Purpose |
+|---|---|
+| `TenantSiteRpsQueryName()` | the query's name, for example `Site RPs` |
+| `TenantSiteRpsTableName()` | the table's name, or `""` for the first query table on the sheet |
+| `TenantSiteRpsMaxAgeHours()` | age at which the sheet is stale; zero or less means always |
+| `TenantSiteRpsUnattendedRefreshOk()` | `True` only when a refresh cannot prompt |
+
+A tracker calls it at open and before a batch. In `Workbook_Open`, silently:
+
+```vba
+Dim siteRpsOutcome As String
+siteRpsOutcome = EnsureSiteRpsFresh(ThisWorkbook)
+If Not SiteRpsOutcomeIsOk(siteRpsOutcome) Then _
+    MsgBox SiteRpsOutcomeText(siteRpsOutcome), vbExclamation, "Site RPs"
+```
+
+Before processing a batch, with the operator present, and warning instead of silently falling back
+to the default requester:
+
+```vba
+siteRpsOutcome = EnsureSiteRpsFresh(ThisWorkbook, True)
+If Not SiteRpsOutcomeIsOk(siteRpsOutcome) Then
+    If MsgBox(SiteRpsOutcomeText(siteRpsOutcome) & vbCrLf & vbCrLf & _
+              "Continue with the old Site RPs?", vbYesNo + vbExclamation, "Site RPs") = vbNo Then Exit Sub
+End If
+missing = StoresMissingFromSiteRps(ThisWorkbook, storeNumbers)
+If Len(missing) > 0 Then MsgBox "No Site RPs contact for: " & missing
+```
+
+`SiteRpsRelevantEmailCheck` answers `not-a-contact` when an invoice's `Relevant email` is not any
+current contact for its store, so a tracker can flag a bill that is still addressed to someone who
+has left the site. Store keys are compared as trimmed text exactly as given, so pass the same form
+that `TryResolveSiteRequester` gets (`0136`, not `136`). Tested by `tests\Test-SiteRpsRefresh.ps1`,
+which runs the real refresh path against a local CSV; what it cannot cover (a live sign-in prompt,
+a refresh already in progress) is listed in its header.
+
 ## The requester warnings report
 
 `RequesterWarnings.vb` collects the data-quality problems a run meets while working out who each

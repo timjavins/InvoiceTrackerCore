@@ -18,6 +18,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-FlatFileHelpers.p
 script, and covers the credit-chart decision: which business unit is credit, which chart of accounts a row
 posts to, and `LineIdentityProblem`.
 
+`Test-SiteRpsRefresh.ps1` builds a throwaway workbook whose `Site RPs` is a real Power Query over a
+local CSV, so the refresh, failure and empty-result paths run for real without SharePoint.
+It repoints the query between separate CSV files because a query keeps a lock on the file it read.
+It also injects the module into `ThisWorkbook`. It leaves out a live sign-in prompt and a refresh
+that is already running.
+
 `Test-AccrualCutoff.ps1` covers only the pure fiscal-month arithmetic in `AccrualCutoff.vb`. The report
 and its picker need a worksheet, a tenant config and a dialog, so they are checked by hand, or by a
 throwaway scratch workbook that shadows `MsgBox` -- not by a committed suite.
