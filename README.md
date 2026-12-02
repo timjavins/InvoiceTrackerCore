@@ -537,6 +537,13 @@ skipped rows never land and nothing has to be marked red or deleted. It knows no
 types: TenantA passes `allowRepeatsInFile = True` for monitoring bills, which legitimately put
 one bill code on several store rows.
 
+`MajorityBillCodes` / `ApplyMajorityBillCodes` run first, for monitoring bills only. Rows of one
+all-digit code that arrive spelled differently (`0906963351` on most rows, `906963351` on a few,
+because a number-typed source cell lost its zero) are rewritten to the spelling most rows use, as
+text, so the screen and the tracker see one code. A tie, a non-digit code and a blank are left
+alone. Repair and installation bills never repeat a code, so the caller skips them.
+`tests/Test-BillCodeScreen.ps1` covers it.
+
 ## Mirroring a tracker into an archive
 
 `MirrorInvoiceBlock.vb` replaces the rows of an archive sheet that belong to the current year,

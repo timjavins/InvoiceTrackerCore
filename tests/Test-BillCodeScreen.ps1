@@ -31,6 +31,20 @@ Public Function T_Monitoring(ByVal e As String, ByVal n As String) As String
     T_Monitoring = BcsTestRun(e, n, True)
 End Function
 
+Public Function T_Majority(ByVal joined As String) As String
+    T_Majority = Join(MajorityBillCodes(Split(joined, "|")), "|")
+End Function
+
+Public Function T_Apply(ByVal firstRow As Long, ByVal lastRow As Long) As String
+    Dim n As Long, i As Long, s As String
+    n = ApplyMajorityBillCodes(ThisWorkbook.Worksheets(1), 2, firstRow, lastRow)
+    s = CStr(n) & ":"
+    For i = firstRow To lastRow
+        s = s & CStr(ThisWorkbook.Worksheets(1).Cells(i, 2).Value) & ";"
+    Next i
+    T_Apply = s
+End Function
+
 Public Function T_Column(ByVal firstRow As Long, ByVal lastRow As Long) As String
     Dim v As Variant, i As Long, s As String
     v = BillCodeColumnValues(ThisWorkbook.Worksheets(1), 1, firstRow, lastRow)
@@ -57,7 +71,18 @@ try {
     Assert-Equal 'ok|ok' (& $r 'T_Repair' @('', '|X')) -Because 'a blank incoming code is never flagged'
     Assert-Equal 'ok|ok' (& $r 'T_Repair' @('', '|')) -Because 'two blanks are not a repeat'
 
+    Assert-Equal '0906963351|0906963351|0906963351' (& $r 'T_Majority' @('0906963351|906963351|0906963351')) -Because 'majority has the zero, the stray row gets it'
+    Assert-Equal '906964021|906964021' (& $r 'T_Majority' @('906964021|906964021')) -Because 'no zero form anywhere, nothing is added'
+    Assert-Equal '906963351|906963351|906963351' (& $r 'T_Majority' @('906963351|906963351|0906963351')) -Because 'majority lacks the zero, the zero row is brought into line'
+    Assert-Equal '0906963351|906963351' (& $r 'T_Majority' @('0906963351|906963351')) -Because 'a tie is left alone'
+    Assert-Equal '0906963351|0906963351|0906963351|ABC|ABC|0900|0900' (& $r 'T_Majority' @('0906963351|0906963351|906963351|ABC|ABC|0900|0900')) -Because 'codes are grouped independently, non-digit codes untouched'
+    Assert-Equal '|0906963351|0906963351|0906963351' (& $r 'T_Majority' @('| 0906963351 |906963351|0906963351')) -Because 'blank stays blank, text is trimmed'
+    Assert-Equal '000|000' (& $r 'T_Majority' @('000|000')) -Because 'all-zero code has no value to group on'
     $ws = $vba.Workbook.Worksheets(1)
+    $ws.Range('B2').NumberFormat = '@'; $ws.Range('B3').NumberFormat = '@'; $ws.Range('B4').NumberFormat = '@'
+    $ws.Range('B2').Value2 = '0906963351'; $ws.Range('B3').Value2 = '906963351'; $ws.Range('B4').Value2 = '0906963351'
+    Assert-Equal '1:0906963351;0906963351;0906963351;' (& $r 'T_Apply' @(2, 4)) -Because 'only the stray cell is written, as text'
+    Assert-Equal '0:0906963351;0906963351;0906963351;' (& $r 'T_Apply' @(2, 4)) -Because 'a second pass changes nothing'
     $ws.Range('A2').Value2 = [double]6005463095
     $ws.Range('A3').NumberFormat = '@'
     $ws.Range('A3').Value2 = '6005463095'
