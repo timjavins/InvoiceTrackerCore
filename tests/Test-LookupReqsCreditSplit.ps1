@@ -109,7 +109,9 @@ $sources = @(
     (Join-Path $repo 'CoerceValues.vb'),
     (Join-Path $repo 'GetHeaderColumnIndexes.vb'),
     (Join-Path $repo 'UnprotectSheet.vb'),
-    (Join-Path $repo 'ProtectSheet.vb')
+    (Join-Path $repo 'ProtectSheet.vb'),
+    (Join-Path $repo 'PauseThinking.vb'),
+    (Join-Path $repo 'RestoreThinking.vb')
 )
 
 function Invoke-Case($withSupplier, $expected) {

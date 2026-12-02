@@ -203,9 +203,43 @@ Public Sub LookupReqs(Optional ByVal announce As Boolean = True, _
     ' On a General cell a numeric-looking value would be re-numericized exactly as if a person had
     ' typed it, silently breaking every XLOOKUP keyed on this column against the Coupa sheets, whose
     ' keys are text.
-    For i = 1 To UBound(trackerReqNums, 1)
-        If filled(i) Then WriteIdentifier wsTracker.Cells(i + 1, colTrackerReq), trackerReqNums(i, 1)
-    Next i
+    '
+    ' Speed: a per-cell write is one cross-process call each, and on a cloud workbook with events and
+    ' calculation live each one costs about 2 s (measured 2026-12-01, about 840 fills). So the loop runs
+    ' inside PauseThinking, and when no filter is active each contiguous run of filled rows is written
+    ' as one array. Under a filter the run write is unsafe (see above), so it stays per cell.
+    Dim rowCount As Long, runStart As Long, runEnd As Long, k As Long
+    Dim runValues() As Variant, runRange As Range
+    rowCount = UBound(trackerReqNums, 1)
+
+    PauseThinking
+    If wsTracker.FilterMode Then
+        For i = 1 To rowCount
+            If filled(i) Then WriteIdentifier wsTracker.Cells(i + 1, colTrackerReq), trackerReqNums(i, 1)
+        Next i
+    Else
+        i = 1
+        Do While i <= rowCount
+            If filled(i) Then
+                runStart = i
+                Do While i < rowCount
+                    If Not filled(i + 1) Then Exit Do
+                    i = i + 1
+                Loop
+                runEnd = i
+                ReDim runValues(1 To runEnd - runStart + 1, 1 To 1)
+                For k = runStart To runEnd
+                    runValues(k - runStart + 1, 1) = CoerceIdentifier(trackerReqNums(k, 1))
+                Next k
+                Set runRange = wsTracker.Range(wsTracker.Cells(runStart + 1, colTrackerReq), _
+                                               wsTracker.Cells(runEnd + 1, colTrackerReq))
+                runRange.NumberFormat = "@"
+                runRange.Value = runValues
+            End If
+            i = i + 1
+        Loop
+    End If
+    RestoreThinking
 
     If manageProtection Then ProtectSheet
 

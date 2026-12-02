@@ -388,10 +388,12 @@ its zero, so the fallback stays a safety net rather than the normal path.
 
 `LookupReqs` is safe to run while the operator has an AutoFilter on the tracker. It reads whole
 columns (a bulk read returns hidden rows too), finds the last row from `UsedRange` rather than
-`End(xlUp)`, and writes back **only the cells it fills, one at a time** — never a bulk
-`Range.Value = array`, which under an active filter hands every visible cell the array's first
-element. Hidden rows are filled like any other, and the filter is left on.
-`tests/Test-LookupReqsFiltered.ps1` locks this in.
+`End(xlUp)`, and writes back **only the cells it fills**. Under an active filter it writes one cell
+at a time, because a bulk `Range.Value = array` there hands every visible cell the array's first
+element. With no filter it writes each contiguous run of filled rows as one array. Both paths run
+inside `PauseThinking`/`RestoreThinking`, since a per-cell write on a cloud workbook costs about 2 s
+(about 840 fills took tens of minutes). Hidden rows are filled like any other, and the filter is left
+on. `tests/Test-LookupReqsFiltered.ps1` locks this in.
 
 Every REQ # it writes goes through `WriteIdentifier`, so it lands as **text** whatever type Coupa
 Reqs held (a number becomes its digits, as `=TEXT(value,"0")` would). Identifiers are strings; only
