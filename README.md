@@ -367,6 +367,17 @@ A tenant whose `req-join-key` entry is missing or broken degrades quietly to the
 raises the same error for an unknown concept, and core has no way to tell that apart from a real
 defect in the tenant's config.
 
+A tenant with a credit BU (`TenantCreditBusinessUnit()` not empty) has two requisitions per key,
+one for the credit BU's lines and one for the rest, both stamped with the same Supplier Part Number.
+When the Coupa Reqs sheet has a `Supplier` column, `LookupReqs` classes each requisition by its
+supplier site (a site ending in the credit chart, `TenantChartOfAccountName(True)`, is the credit
+req) and joins a row only to a requisition of its own class, using `TenantColLetter("business-unit")`
+and `IsCreditBusinessUnit`. A row whose class has no requisition stays blank, never borrowing the
+other one. Several requisitions of the same class on one key still resolve to the first seen. A
+tenant with no credit BU, or an export without a `Supplier` column, joins one requisition per key as
+before. A tenant with a credit BU must declare `business-unit` in `TenantColLetter`.
+`tests/Test-LookupReqsCreditSplit.ps1` locks this in.
+
 `LookupReqs` is safe to run while the operator has an AutoFilter on the tracker. It reads whole
 columns (a bulk read returns hidden rows too), finds the last row from `UsedRange` rather than
 `End(xlUp)`, and writes back **only the cells it fills, one at a time** — never a bulk

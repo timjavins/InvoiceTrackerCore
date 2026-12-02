@@ -32,6 +32,14 @@ End Function
 Public Function TenantSheetPassword() As String
     TenantSheetPassword = vbNullString
 End Function
+' No credit BU: LookupReqs behaves as one req per key. FlatFileHelpers.vb (IsCreditBusinessUnit) and
+' TenantChartOfAccountName are compile-time dependencies of LookupReqs.
+Public Function TenantCreditBusinessUnit() As String
+    TenantCreditBusinessUnit = vbNullString
+End Function
+Public Function TenantChartOfAccountName(Optional ByVal isCredit As Boolean = False) As String
+    TenantChartOfAccountName = "Main"
+End Function
 Public Function SetupFilteredSheets() As String
     Dim wsT As Worksheet, wsR As Worksheet
     Set wsT = ThisWorkbook.Sheets(1)
@@ -85,6 +93,7 @@ End Sub
 $sources = @(
     $stub,
     (Join-Path $repo 'LookupReqs.vb'),
+    (Join-Path $repo 'FlatFileHelpers.vb'),
     (Join-Path $repo 'CoerceValues.vb'),
     (Join-Path $repo 'GetHeaderColumnIndexes.vb'),
     (Join-Path $repo 'UnprotectSheet.vb'),

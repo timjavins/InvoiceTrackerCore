@@ -81,7 +81,7 @@ Public Sub LookupReqs(Optional ByVal announce As Boolean = True, _
 
     Dim reqsHeaders As Object
     Set reqsHeaders = GetHeaderColumnIndexes(wsCoupaReqs, 1, _
-                          Array("Req #", "Supplier Part Number"))
+                          Array("Req #", "Supplier Part Number", "Supplier"))
 
     If reqsHeaders Is Nothing Then GoTo MissingHeaders
     If Not reqsHeaders.Exists("Req #") Then GoTo MissingHeaders
@@ -90,6 +90,21 @@ Public Sub LookupReqs(Optional ByVal announce As Boolean = True, _
     Dim colReqNum As Long, colPartNum As Long
     colReqNum = reqsHeaders("Req #")
     colPartNum = reqsHeaders("Supplier Part Number")
+
+    ' A tenant with a credit BU raises TWO requisitions for one key: the credit BU's lines go on their
+    ' own requisition against the credit supplier site, everything else on the main one, and Coupa
+    ' stamps both with the same Supplier Part Number. Keeping "the first req seen" then picks one
+    ' arbitrarily, and it was usually the credit req (measured 2026-12-01: 4 bills, about 1,100 rows
+    ' on the wrong req). So when the tenant declares a credit BU and the export has a Supplier column,
+    ' each req is classed credit or normal by its supplier site, and a row only joins a req of its own
+    ' class. A row with no req of its class stays blank rather than borrowing the other one: a blank
+    ' is visible, a wrong req is not.
+    Dim creditAware As Boolean, colSupplier As Long, colTrackerBU As String
+    If Len(Trim$(TenantCreditBusinessUnit())) > 0 And reqsHeaders.Exists("Supplier") Then
+        creditAware = True
+        colSupplier = reqsHeaders("Supplier")
+        colTrackerBU = TenantColLetter("business-unit")
+    End If
 
     ' UsedRange's extent comes from content, not visibility. End(xlUp) walks visible cells only, so
     ' with the operator's AutoFilter on it would stop above a filtered-out trailing row and never
@@ -116,18 +131,28 @@ Public Sub LookupReqs(Optional ByVal announce As Boolean = True, _
     trackerReqNums = wsTracker.Range(colTrackerReq & "2:" & colTrackerReq & lastRow).Value
     trackerInvoices = wsTracker.Range(colTrackerInvoice & "2:" & colTrackerInvoice & lastRow).Value
 
-    ' Map submitted invoice # -> REQ #, keeping the first requisition seen for each.
+    Dim coupaSuppliers As Variant, trackerBUs As Variant
+    If creditAware Then
+        coupaSuppliers = wsCoupaReqs.Range(wsCoupaReqs.Cells(2, colSupplier), _
+                                           wsCoupaReqs.Cells(lastRowReqs, colSupplier)).Value
+        trackerBUs = wsTracker.Range(colTrackerBU & "2:" & colTrackerBU & lastRow).Value
+    End If
+
+    ' Map submitted invoice # + class -> REQ #, keeping the first requisition seen for each. Without a
+    ' credit BU every key has the same class, so this is one req per invoice # as before.
     Dim reqLookup As Object
     Set reqLookup = CreateObject("Scripting.Dictionary")
     reqLookup.CompareMode = 1   ' vbTextCompare
 
     Dim i As Long
-    Dim partNum As String
+    Dim partNum As String, isCredit As Boolean
     For i = 1 To UBound(coupaPartNums, 1)
         partNum = Trim$(CStr(coupaPartNums(i, 1)))
         If Len(partNum) > 0 Then
-            If Not reqLookup.Exists(partNum) Then
-                reqLookup.Add partNum, coupaReqNums(i, 1)
+            isCredit = False
+            If creditAware Then isCredit = ReqSiteIsCredit(coupaSuppliers(i, 1))
+            If Not reqLookup.Exists(ReqLookupKey(partNum, isCredit)) Then
+                reqLookup.Add ReqLookupKey(partNum, isCredit), coupaReqNums(i, 1)
             End If
         End If
     Next i
@@ -140,8 +165,10 @@ Public Sub LookupReqs(Optional ByVal announce As Boolean = True, _
         If IsBlankRequisition(trackerReqNums(i, 1)) Then
             invoiceNum = Trim$(CStr(trackerInvoices(i, 1)))
             If Len(invoiceNum) > 0 Then
-                If reqLookup.Exists(invoiceNum) Then
-                    trackerReqNums(i, 1) = reqLookup(invoiceNum)
+                isCredit = False
+                If creditAware Then isCredit = IsCreditBusinessUnit(trackerBUs(i, 1))
+                If reqLookup.Exists(ReqLookupKey(invoiceNum, isCredit)) Then
+                    trackerReqNums(i, 1) = reqLookup(ReqLookupKey(invoiceNum, isCredit))
                     filled(i) = True
                     foundCount = foundCount + 1
                 End If
@@ -181,6 +208,25 @@ MissingHeaders:
     MsgBox "Could not find 'Req #' and 'Supplier Part Number' on '" & _
            TenantSheetName("coupa-reqs") & "'. Re-import the requisition export.", vbCritical
 End Sub
+
+Private Function ReqLookupKey(ByVal invoiceNum As String, ByVal isCredit As Boolean) As String
+    ReqLookupKey = invoiceNum & IIf(isCredit, "|credit", "|main")
+End Function
+
+' Whether a Coupa Reqs supplier site belongs to the credit chart of accounts. A site name ends in the
+' chart it belongs to, then Coupa's status: "<NAME>_<ADDRESS>_<CITY>_Nordstrom Credit (Active)".
+' False for a tenant whose two chart names are equal or blank, so it can never split one req class
+' in two by accident.
+Private Function ReqSiteIsCredit(ByVal supplierSite As Variant) As Boolean
+    If IsError(supplierSite) Or IsNull(supplierSite) Then Exit Function
+
+    Dim creditChart As String, normalChart As String
+    creditChart = LCase$(Trim$(TenantChartOfAccountName(True)))
+    normalChart = LCase$(Trim$(TenantChartOfAccountName(False)))
+    If Len(creditChart) = 0 Or creditChart = normalChart Then Exit Function
+
+    ReqSiteIsCredit = (InStr(1, CStr(supplierSite), "_" & creditChart, vbTextCompare) > 0)
+End Function
 
 ' Whether a requisition cell is genuinely empty and so safe to fill.
 '
