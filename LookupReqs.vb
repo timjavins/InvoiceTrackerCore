@@ -158,7 +158,7 @@ Public Sub LookupReqs(Optional ByVal announce As Boolean = True, _
     Next i
 
     Dim foundCount As Long
-    Dim invoiceNum As String
+    Dim invoiceNum As String, lookupKey As String, stripped As String
     Dim filled() As Boolean
     ReDim filled(1 To UBound(trackerReqNums, 1))
     For i = 1 To UBound(trackerReqNums, 1)
@@ -167,8 +167,20 @@ Public Sub LookupReqs(Optional ByVal announce As Boolean = True, _
             If Len(invoiceNum) > 0 Then
                 isCredit = False
                 If creditAware Then isCredit = IsCreditBusinessUnit(trackerBUs(i, 1))
-                If reqLookup.Exists(ReqLookupKey(invoiceNum, isCredit)) Then
-                    trackerReqNums(i, 1) = reqLookup(ReqLookupKey(invoiceNum, isCredit))
+                lookupKey = ReqLookupKey(invoiceNum, isCredit)
+                ' Exact match first. Only a miss on a value with a leading zero retries without the
+                ' zeros: a Supplier Part Number written as a number loses them in Coupa, so the Coupa
+                ' side holds "906964326" where the tracker holds "0906964326". The tracker side is
+                ' stripped, never the Coupa side. A value with no leading zero never retries.
+                If Not reqLookup.Exists(lookupKey) And Left$(invoiceNum, 1) = "0" Then
+                    stripped = invoiceNum
+                    Do While Left$(stripped, 1) = "0"
+                        stripped = Mid$(stripped, 2)
+                    Loop
+                    If Len(stripped) > 0 Then lookupKey = ReqLookupKey(stripped, isCredit)
+                End If
+                If reqLookup.Exists(lookupKey) Then
+                    trackerReqNums(i, 1) = reqLookup(lookupKey)
                     filled(i) = True
                     foundCount = foundCount + 1
                 End If

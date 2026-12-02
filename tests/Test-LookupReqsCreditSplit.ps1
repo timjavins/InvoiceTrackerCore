@@ -68,6 +68,30 @@ Public Function Setup(ByVal withSupplierColumn As Boolean) As String
     wsT.Range("B5").Value = "250": wsT.Range("M5").Value = "B2"   ' main row, single main req
     wsT.Range("B6").Value = "250": wsT.Range("M6").Value = "B3"   ' two main reqs: first seen, as before
     wsT.Range("B7").Value = "250": wsT.Range("M7").Value = "B4"   ' main row, key has only a credit req
+
+    ' Leading-zero fallback. Keys are written as text so the zeros survive in the cells.
+    Dim r As Long, coupaRows As Variant
+    coupaRows = Array(Array("500", "906964326", "Inc"), Array("610", "0600", "Inc"), _
+                      Array("611", "600", "Inc"), Array("710", "0700", "Inc"), _
+                      Array("720", "906964521", "Credit"), Array("721", "906964521", "Inc"), _
+                      Array("730", "55", "Inc"))
+    wsR.Range("A8:C14").NumberFormat = "@"
+    For r = 0 To UBound(coupaRows)
+        wsR.Cells(8 + r, 1).Value = coupaRows(r)(0)
+        wsR.Cells(8 + r, 3).Value = coupaRows(r)(1)
+        If withSupplierColumn Then
+            wsR.Cells(8 + r, 4).Value = "ACME_PO BOX 2_CITY_Nordstrom " & _
+                IIf(coupaRows(r)(2) = "Credit", "Credit", "Inc") & " (Active)"
+        End If
+    Next r
+    wsT.Range("M8:M14").NumberFormat = "@"
+    wsT.Range("B8").Value = "250": wsT.Range("M8").Value = "0906964326"   ' zero form, Coupa holds zero-less
+    wsT.Range("B9").Value = "250": wsT.Range("M9").Value = "0600"         ' exact "0600" exists beside "600"
+    wsT.Range("B10").Value = "250": wsT.Range("M10").Value = "700"        ' no leading zero: never adds one
+    wsT.Range("B11").Value = "302": wsT.Range("M11").Value = "0906964521" ' fallback keeps the credit class
+    wsT.Range("B12").Value = "250": wsT.Range("M12").Value = "0906964521" ' fallback keeps the main class
+    wsT.Range("B13").Value = "302": wsT.Range("M13").Value = "055"        ' fallback, but no credit req
+    wsT.Range("B14").Value = "250": wsT.Range("M14").Value = "000"        ' all zeros: nothing left to look up
     Setup = "ok"
 End Function
 Public Function ReadCell(ByVal ref As String) As String
@@ -109,6 +133,13 @@ try {
         'R5' = @('200', 'a main row takes the only main req')
         'R6' = @('300', 'two main reqs on one key still resolve to the first seen')
         'R7' = @('',    'a main row with only a credit req stays blank')
+        'R8' = @('500', 'zero-form tracker key falls back to the zero-less Coupa key')
+        'R9' = @('610', 'exact match wins over the stripped match')
+        'R10' = @('',   'a key with no leading zero never gains one')
+        'R11' = @('720', 'fallback still joins the credit req for a credit row')
+        'R12' = @('721', 'fallback still joins the main req for a main row')
+        'R13' = @('',   'fallback does not borrow the other class')
+        'R14' = @('',   'an all-zero key stays blank')
     })
     # Export without a Supplier column: nothing to class by, so the old first-seen rule applies.
     Invoke-Case $false ([ordered]@{

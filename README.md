@@ -378,6 +378,14 @@ tenant with no credit BU, or an export without a `Supplier` column, joins one re
 before. A tenant with a credit BU must declare `business-unit` in `TenantColLetter`.
 `tests/Test-LookupReqsCreditSplit.ps1` locks this in.
 
+A flat file that writes the Supplier Part Number as a number loses its leading zero in Coupa, so the
+Coupa Reqs sheet can hold `906964326` where the tracker holds `0906964326`. `LookupReqs` therefore
+tries the exact key first (with the class above). Only on a miss, and only when the tracker value
+starts with `0`, it retries with the leading zeros dropped from the tracker value, in the same class.
+The Coupa side is never stripped. A value with no leading zero, or one made only of zeros, never
+retries. The same suite covers it. Keep the tracker's join column consistent, with every code keeping
+its zero, so the fallback stays a safety net rather than the normal path.
+
 `LookupReqs` is safe to run while the operator has an AutoFilter on the tracker. It reads whole
 columns (a bulk read returns hidden rows too), finds the last row from `UsedRange` rather than
 `End(xlUp)`, and writes back **only the cells it fills, one at a time** — never a bulk
