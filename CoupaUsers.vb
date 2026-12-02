@@ -141,8 +141,7 @@ Private Sub EnsureCoupaUsersLoaded()
     sheetName = TenantSheetName("coupa-users")
     On Error GoTo 0
     If Len(sheetName) = 0 Then
-        coupaUsersReason = "TenantConfig declares no 'coupa-users' sheet, so requester " & _
-                           "addresses were not verified against Coupa."
+        coupaUsersReason = "TenantConfig declares no 'coupa-users' sheet" & UnverifiedSuffix()
         Exit Sub
     End If
 
@@ -151,8 +150,7 @@ Private Sub EnsureCoupaUsersLoaded()
     Set ws = ThisWorkbook.Sheets(sheetName)
     On Error GoTo 0
     If ws Is Nothing Then
-        coupaUsersReason = "Sheet '" & sheetName & "' was not found, so requester addresses " & _
-                           "were not verified against Coupa."
+        coupaUsersReason = "Sheet '" & sheetName & "' was not found" & UnverifiedSuffix()
         Exit Sub
     End If
 
@@ -161,8 +159,7 @@ Private Sub EnsureCoupaUsersLoaded()
     headerRow = FindRosterHeaderRow(ws, emailCol)
     If headerRow = 0 Then
         coupaUsersReason = "No email column was found on '" & sheetName & "' (looked for " & _
-                           Join(EmailHeaderNames(), ", ") & "), so requester addresses were " & _
-                           "not verified against Coupa."
+                           Join(EmailHeaderNames(), ", ") & ")" & UnverifiedSuffix()
         Exit Sub
     End If
 
@@ -236,7 +233,7 @@ Private Sub EnsureCoupaUsersLoaded()
     ' default requester.
     If roster.Count = 0 Then
         coupaUsersReason = "Sheet '" & sheetName & "' holds no active users and may not have " & _
-                           "been refreshed, so requester addresses were not verified against Coupa."
+                           "been refreshed" & UnverifiedSuffix()
         Exit Sub
     End If
 
@@ -377,6 +374,14 @@ Private Function TryParseIsoDate(ByVal value As Variant, ByRef parsed As Date) A
     parsed = DateSerial(CLng(parts(0)), CLng(parts(1)), CLng(parts(2)))
     TryParseIsoDate = (Err.Number = 0)
     On Error GoTo 0
+End Function
+
+' The tail of every unavailable reason. Says outright that every address passed, because an
+' unavailable roster is the one case where the export goes out with no requester check at all, and
+' "not verified" alone read as a footnote rather than as that.
+Private Function UnverifiedSuffix() As String
+    UnverifiedSuffix = ", so requester addresses were not verified against Coupa. Every " & _
+                       "requester was accepted as active; Coupa may reject rows on upload."
 End Function
 
 ' Days after which the roster counts as stale. A core rule, not a tenant fact: it describes

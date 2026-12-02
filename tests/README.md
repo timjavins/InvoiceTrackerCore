@@ -12,11 +12,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-FiscalCalendar.ps
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-DocumentModule.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-AccrualCutoff.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-FlatFileHelpers.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-RequesterResolution.ps1
 ```
 
 `Test-FlatFileHelpers.ps1` compiles `FlatFileHelpers.vb` alone, over a made-up tenant config defined in the
 script, and covers the credit-chart decision: which business unit is credit, which chart of accounts a row
 posts to, and `LineIdentityProblem`.
+
+`Test-RequesterResolution.ps1` compiles `CoupaUsers.vb`, `RequesterEmail.vb` and
+`RequesterWarnings.vb` over a stub config and covers the requester cascade: an inactive responsible
+party escalating to the next live tier, every tier inactive, an NS store with a blank tier 1, a store
+missing from `Site RPs`, a roster that is missing, blank or header-only (unavailable, so every
+address passes), and the 3-day `GeneratedOn` threshold. It never calls `GetOrPromptDefaultEmail`
+(an `InputBox`) or `WriteRequesterWarningsReport` (writes to Downloads); the roster check the prompt
+applies is asserted through `IsActiveCoupaUser`.
 
 `Test-SiteRpsRefresh.ps1` builds a throwaway workbook whose `Site RPs` is a real Power Query over a
 local CSV, so the refresh, failure and empty-result paths run for real without SharePoint.

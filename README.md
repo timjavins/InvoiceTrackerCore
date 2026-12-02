@@ -90,7 +90,17 @@ report" normally is.
 
 If the sheet is absent, empty, or unreadable, verification is **unavailable** and every address
 passes, with the reason reported once in the run's summary. A workbook not yet wired up must
-still be able to export. See ADR-0005.
+still be able to export. See ADR-0005. Every unavailable reason (`CoupaUsersUnavailableReason`)
+ends by saying that every requester was accepted as active and that Coupa may reject rows on
+upload, so the summary line cannot be mistaken for a footnote.
+
+A roster whose `GeneratedOn` stamp is more than 3 days old (`CoupaUsersStalenessDays`) is still
+used, and `CoupaUsersStalenessWarning` returns a line for the summary. An undated roster is
+unknown, not stale. Neither case blocks an export.
+
+Each generator (TenantA, TenantB and TenantC) calls `ResetCoupaUsersCache` at the start of a
+run and adds the unavailable reason or the staleness warning to its summary as a `Note:` line.
+Tested by `tests\Test-RequesterResolution.ps1`, which also covers the `Site RPs` cascade below.
 
 ## The Site RPs sheet
 
